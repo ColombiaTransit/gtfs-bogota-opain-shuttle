@@ -105,16 +105,23 @@ jobs:
           java-version: '17'
 
       - name: Fetch official MobilityData GTFS validator CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 https://api.github.com/repos/MobilityData/gtfs-validator/releases/latest > /tmp/opain-validator-release.json
-          python - <<'PY'
-          import json, urllib.request
-          assets=json.load(open('/tmp/opain-validator-release.json'))['assets']
-          cli=next((item for item in assets if item['name'].endswith('-cli.jar')),None)
-          if cli is None: raise SystemExit('No MobilityData CLI jar found in latest release')
-          urllib.request.urlretrieve(cli['browser_download_url'],'/tmp/opain-validator-cli.jar')
-          PY
+          # Authenticated: anonymous API calls share a rate limit per runner IP.
+          for attempt in 1 2 3; do
+            gh release download \
+              --repo MobilityData/gtfs-validator \
+              --pattern '*-cli.jar' \
+              --output /tmp/opain-validator-cli.jar \
+              --clobber && break
+            if [ "$attempt" = 3 ]; then
+              echo "::error::Could not download gtfs-validator"
+              exit 1
+            fi
+            sleep $((attempt * 20))
+          done
 
       - name: MobilityData validation (all ERROR notices block publication)
         run: |

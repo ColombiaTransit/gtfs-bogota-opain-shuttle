@@ -90,18 +90,23 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Download latest tagged MobilityData CLI validator
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 https://api.github.com/repos/MobilityData/gtfs-validator/releases/latest > /tmp/validator-release.json
-          python - <<'PY'
-          import json,urllib.request
-          a=json.load(open('/tmp/validator-release.json'))['assets']
-          jar=next((r for r in a if r['name'].endswith('-cli.jar')),None)
-          if not jar:
-              raise SystemExit('No -cli.jar asset in latest published validator release')
-          print('Selected MobilityData validator:',jar['name'])
-          urllib.request.urlretrieve(jar['browser_download_url'],'/tmp/gtfs-validator-cli.jar')
-          PY
+          # Authenticated: anonymous API calls share a rate limit per runner IP.
+          for attempt in 1 2 3; do
+            gh release download \
+              --repo MobilityData/gtfs-validator \
+              --pattern '*-cli.jar' \
+              --output /tmp/gtfs-validator-cli.jar \
+              --clobber && break
+            if [ "$attempt" = 3 ]; then
+              echo "::error::Could not download gtfs-validator"
+              exit 1
+            fi
+            sleep $((attempt * 20))
+          done
 
       - name: Validate research-only GTFS with MobilityData
         run: |
